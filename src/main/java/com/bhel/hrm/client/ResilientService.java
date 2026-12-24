@@ -6,7 +6,13 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.rmi.ConnectException;
+import java.rmi.ConnectIOException;
+import java.rmi.NoSuchObjectException;
 import java.rmi.RemoteException;
+import java.rmi.ServerError;
+import java.rmi.ServerException;
+import java.rmi.UnknownHostException;
 import java.util.Set;
 
 /**
@@ -18,7 +24,10 @@ import java.util.Set;
  *       (it may have restarted).</li>
  *   <li><b>Writes</b> are never repeated once the call was on its way: if the reply is lost, a second try could
  *       record the same leave application twice (decision #34). A write is only repeated when the connection
- *       could not be made at all, because then nothing was sent.</li>
+ *       could not be made at all, because then nothing was sent: {@link ConnectException},
+ *       {@link ConnectIOException}, {@link NoSuchObjectException} or {@link UnknownHostException}.</li>
+ *   <li><b>Server failures</b> ({@link ServerException} or {@link ServerError}) mean the server received the call
+ *       and could not finish it. They are returned at once, and the stub is kept, so a retry cannot repeat work.</li>
  *   <li><b>Business errors</b> (wrong password, not enough days, ...) are returned at once. Retrying cannot help.</li>
  * </ul>
  */
@@ -38,14 +47,14 @@ public final class ResilientService implements InvocationHandler {
 
     private static final long[] DEFAULT_PAUSES_MILLIS = {250, 500};
 
-    /** Calls that only look at data (login only starts a session), so doing one twice is harmless. */
+    /** Calls that only look at data, so doing one twice is harmless. */
     private static final Set<String> READS = Set.of(
-            "ping", "login", "getMyProfile", "getMyFamily", "listEmployees", "listPendingLeave",
+            "ping", "getMyProfile", "getMyFamily", "listEmployees", "listPendingLeave",
             "getLeaveTypes", "getMyLeaveBalances", "getMyLeaveApplications", "generateYearlyReport");
 
     /** Calls that change something. Every method of the service must be in one list or the other. */
     private static final Set<String> WRITES = Set.of(
-            "logout", "changePassword", "registerEmployee", "decideLeave", "updateMyContact",
+            "login", "logout", "changePassword", "registerEmployee", "decideLeave", "updateMyContact",
             "addFamilyMember", "updateFamilyMember", "removeFamilyMember", "applyForLeave");
 
     private final Connector connector;
@@ -99,15 +108,29 @@ public final class ResilientService implements InvocationHandler {
                 return method.invoke(service, args);
             } catch (InvocationTargetException wrapped) {
                 Throwable failure = wrapped.getCause();
+                if (failure instanceof ServerException || failure instanceof ServerError) {
+                    // The server received the call and could not finish it. Retrying could repeat work,
+                    // and the stub itself is still valid.
+                    throw failure;
+                }
                 if (failure instanceof RemoteException) {
                     forget(service);   // the server may have restarted: look it up again next time
-                    if (isRead && attempt < attempts && waitBeforeNextAttempt(attempt)) {
+                    if ((isRead || callNeverRan(failure)) && attempt < attempts
+                            && waitBeforeNextAttempt(attempt)) {
                         continue;
                     }
                 }
                 throw failure;
             }
         }
+    }
+
+    /** True for failures where the request never reached the server, so repeating it is safe. */
+    private static boolean callNeverRan(Throwable failure) {
+        return failure instanceof ConnectException
+                || failure instanceof ConnectIOException
+                || failure instanceof NoSuchObjectException
+                || failure instanceof UnknownHostException;
     }
 
     private synchronized HRMService connection() throws ServiceUnavailableException {
