@@ -3,6 +3,8 @@ package com.bhel.hrm.client;
 import com.bhel.hrm.common.exception.HrmException;
 import com.bhel.hrm.common.exception.HrmException.InvalidCredentialsException;
 import java.rmi.RemoteException;
+import java.rmi.ServerError;
+import java.rmi.ServerException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -21,6 +23,7 @@ public final class ErrorMessages {
 
     private static final String CONNECTION_LOST = "The connection to the HR server was lost. "
             + "If you were saving something, check whether it was saved before trying again.";
+    private static final String SERVER_FAILURE = "The server could not complete this request. Please try again.";
     private static final String PROGRAM_ERROR = "Something went wrong in the program. Please try again.";
     private static final String REFUSED = "The request was refused.";
 
@@ -33,6 +36,10 @@ public final class ErrorMessages {
         if (failure instanceof HrmException) {
             String message = failure.getMessage();
             return message == null || message.isBlank() ? REFUSED : message;
+        }
+        if (failure instanceof ServerException || failure instanceof ServerError) {
+            // The server answered with a failure: this is not a lost connection.
+            return SERVER_FAILURE;
         }
         if (failure instanceof RemoteException) {
             return CONNECTION_LOST;
