@@ -47,14 +47,14 @@ public final class ResilientService implements InvocationHandler {
 
     private static final long[] DEFAULT_PAUSES_MILLIS = {250, 500};
 
-    /** Calls that only look at data (login only starts a session), so doing one twice is harmless. */
+    /** Calls that only look at data, so doing one twice is harmless. */
     private static final Set<String> READS = Set.of(
-            "ping", "login", "getMyProfile", "getMyFamily", "listEmployees", "listPendingLeave",
+            "ping", "getMyProfile", "getMyFamily", "listEmployees", "listPendingLeave",
             "getLeaveTypes", "getMyLeaveBalances", "getMyLeaveApplications", "generateYearlyReport");
 
     /** Calls that change something. Every method of the service must be in one list or the other. */
     private static final Set<String> WRITES = Set.of(
-            "logout", "changePassword", "registerEmployee", "decideLeave", "updateMyContact",
+            "login", "logout", "changePassword", "registerEmployee", "decideLeave", "updateMyContact",
             "addFamilyMember", "updateFamilyMember", "removeFamilyMember", "applyForLeave");
 
     private final Connector connector;

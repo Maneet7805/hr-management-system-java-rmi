@@ -90,6 +90,42 @@ class ResilientServiceTest {
     }
 
     @Test
+    void loginOnGenericRemoteExceptionIsNotRetried() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        HRMService stub = stub(calls, new RemoteException("reply lost"));
+        List<Long> waits = new ArrayList<>();
+        HRMService service = ResilientService.create(() -> stub, new long[] {1, 2}, waits::add);
+
+        assertThrows(RemoteException.class, () -> service.login("IC001", "secret"));
+
+        assertEquals(1, calls.get(), "login must not be repeated when the reply was lost");
+        assertTrue(waits.isEmpty(), "no pause must happen when login is not retried");
+    }
+
+    @ParameterizedTest
+    @MethodSource("callNeverRanFailures")
+    void loginIsRetriedWhenTheCallNeverRan(RemoteException failure) throws Exception {
+        AtomicInteger firstCalls = new AtomicInteger();
+        AtomicInteger secondCalls = new AtomicInteger();
+        List<Long> waits = new ArrayList<>();
+        HRMService first = stub(firstCalls, failure);
+        HRMService second = stub(secondCalls, null);
+        AtomicInteger connects = new AtomicInteger();
+        HRMService service = ResilientService.create(() -> {
+            if (connects.incrementAndGet() == 1) {
+                return first;
+            }
+            return second;
+        }, new long[] {1}, waits::add);
+
+        service.login("IC001", "secret");
+
+        assertEquals(1, firstCalls.get(), "the first attempt must run once");
+        assertEquals(1, secondCalls.get(), "login must be retried when the call never ran");
+        assertEquals(2, connects.get(), "the failed stub must be dropped before reconnecting");
+    }
+
+    @Test
     void readIsRetriedOnGenericRemoteException() throws Exception {
         AtomicInteger firstCalls = new AtomicInteger();
         AtomicInteger secondCalls = new AtomicInteger();
